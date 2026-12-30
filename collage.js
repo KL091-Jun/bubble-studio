@@ -116,6 +116,7 @@ function content(el,l,thumb=false){
  if(l.src){
   const im=new Image();im.referrerPolicy='no-referrer';im.alt='';im.draggable=false;
   im.onerror=()=>{el.innerHTML=art.image;if(!thumb&&el.isConnected)tip('有图片未能加载，可在调整中替换')};
+  if(!thumb&&(l.circle||l.framed)){el.classList.add('framed');paintCrop(im,l)}
   im.src=l.src;el.append(im);
  }else if(l.kind==='text'){
   const span=document.createElement('span');span.textContent=thumb?'Aa':l.text;span.style.color=l.color;el.append(span);
@@ -231,6 +232,10 @@ function edit(l){
   $('ink').onchange=e=>change(()=>l.color=e.target.value);
  }else{
   $('replace').onclick=()=>replace(l);
+  if(l.src){
+   const adjust=button('调整取景',()=>viewfinder(l));adjust.id='viewfinder';
+   adjust.insertAdjacentHTML('afterbegin',icon('canvas'));$('numbers').before(adjust);
+  }
   $('mirror').classList.toggle('active',l.flip);$('crop').classList.toggle('active',l.circle);
   $('mirror').onclick=()=>change(()=>l.flip=!l.flip);
   $('crop').onclick=()=>change(()=>{l.circle=!l.circle;if(l.circle)l.h=l.w});
@@ -342,6 +347,88 @@ function release(e){
 stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release;
 stage.oncontextmenu=e=>e.preventDefault();
 let targetId='';
+// Store alignment as a percentage of the spare image on each axis.
+// Scaling the image box and using the same object-position keeps its edges covered.
+function paintCrop(img,view){
+ const {cropX:x=50,cropY:y=50,cropZoom:z=1}=view;
+ Object.assign(img.style,{width:z*100+'%',height:z*100+'%',left:(1-z)*x+'%',top:(1-z)*y+'%',objectPosition:x+'% '+y+'%'});
+}
+function viewfinder(l){
+ const source=$('p'+l.id).querySelector('img');
+ if(!source?.naturalWidth){tip('图片还没加载好，请稍后再试或换图');return}
+ const draft={cropZoom:l.cropZoom??1,cropX:l.cropX??50,cropY:l.cropY??50};
+ popup('调整取景',`
+  <div id="cropDesk"><div id="windowBox" class="framed"></div></div>
+  <p id="dragNote">单指拖动照片，双指缩放。外框保持原位。</p>
+  <label class="row">照片缩放 <b id="scaleValue" class="end"></b></label>
+  <div class="row"><button id="zoomDown" title="缩小照片">−</button><input type="range" min="100" max="600" step="1" id="imageZoom" aria-label="照片缩放"><button id="zoomUp" title="放大照片">＋</button></div>
+  <small id="panHint"></small>
+  <div class="row cropActions"><button id="restoreCrop">重置</button><button class="end" id="discardCrop">取消</button><button class="primary" id="applyCrop">完成</button></div>`);
+ const frame=$('windowBox'),desk=$('cropDesk'),im=source.cloneNode();
+ frame.classList.toggle('round',l.circle);
+ frame.style.aspectRatio=l.w+' / '+l.h;
+ frame.style.width='min(100%, '+(Math.min(300,innerHeight*.38)*l.w/l.h)+'px)';
+ frame.style.background=doc.transparent?'#fff':doc.background;
+ frame.style.transform=l.flip?'scaleX(-1)':'';
+ frame.append(im);
+ const ratio=source.naturalWidth/source.naturalHeight;
+ const factorX=Math.max(1,ratio*l.h/l.w),factorY=Math.max(1,l.w/l.h/ratio);
+ function refresh(){
+  paintCrop(im,draft);
+  const z=draft.cropZoom;
+  $('imageZoom').value=Math.round(100*z);$('scaleValue').textContent=Math.round(100*z)+'%';
+  $('zoomDown').disabled=z<=1;$('zoomUp').disabled=z>=6;
+  $('panHint').textContent=z>1?'拖到边缘会自动停住，避免露出空白。':
+    (factorX>1.001?'现在可左右拖，放大后也能上下拖。':factorY>1.001?'现在可上下拖，放大后也能左右拖。':'照片刚好铺满，先放大一点就能拖动。');
+ }
+ const fingers=new Map();let start;
+ function measureTouch(){
+  const [a,b=a]=[...fingers.values()],r=frame.getBoundingClientRect();
+  return {x:((a.x+b.x)/2-r.left)/r.width,y:((a.y+b.y)/2-r.top)/r.height,
+   dist:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+ }
+ function update(old,p,q,z){
+  const next=clamp(round(z),1,6);
+  // Keep the image point under the gesture midpoint stationary while pinching.
+  function axis(prev,from,to,scale){
+   const overflow=scale*next-1;
+   if(overflow<1e-7)return 50;
+   const pos=((from+(scale*old.cropZoom-1)*prev/100)*next/old.cropZoom-to)/overflow;
+   return clamp(round(pos*100),0,100);
+  }
+  const mirror=x=>l.flip?1-x:x;
+  draft.cropX=axis(old.cropX,mirror(p.x),mirror(q.x),factorX);
+  draft.cropY=axis(old.cropY,p.y,q.y,factorY);draft.cropZoom=next;refresh();
+ }
+ const center={x:.5,y:.5};
+ const scale=z=>update({...draft},center,center,z);
+ $('imageZoom').oninput=e=>scale(+e.target.value/100);
+ $('zoomDown').onclick=()=>scale(draft.cropZoom-.15);
+ $('zoomUp').onclick=()=>scale(draft.cropZoom+.15);
+ function rebase(){start={view:{...draft},p:measureTouch()}}
+ desk.onpointerdown=e=>{
+  if(e.button!==0||fingers.size===2)return;
+  e.preventDefault();desk.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});rebase();
+ };
+ desk.onpointermove=e=>{
+  if(!fingers.has(e.pointerId))return;
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const m=measureTouch();
+  update(start.view,start.p,m,start.view.cropZoom*m.dist/start.p.dist);
+ };
+ desk.onpointercancel=desk.onlostpointercapture=desk.onpointerup=e=>{
+  if(fingers.delete(e.pointerId)&&fingers.size)rebase();
+ };
+ desk.oncontextmenu=e=>e.preventDefault();
+ $('restoreCrop').onclick=()=>{Object.assign(draft,{cropX:50,cropY:50,cropZoom:1});refresh()};
+ $('discardCrop').onclick=closeDialog;
+ $('applyCrop').onclick=()=>{
+  closeDialog();change(()=>Object.assign(l,draft,{framed:true}));tip('取景已保存，框的位置没有改变');
+ };
+ refresh();
+}
+
 function replace(l){
  popup('替换图片','<div class="stack"><button id="swapPic">从相册替换</button><button id="swapUrl">使用直链</button><button id="swapHost">从芝士图床选择</button></div>');
  $('swapPic').onclick=()=>pickLocal(l.id);$('swapUrl').onclick=()=>askLink(l.id);$('swapHost').onclick=()=>gallery(l.id);
@@ -368,7 +455,7 @@ async function importPics(inputs,id=''){
    const im=await inspect(src);if(doc!==active)return tip('画布已切换，已停止添加');
    if(id){
     const l=doc.layers.find(o=>o.id===id);
-    if(l&&!l.locked)change(()=>{l.src=src;if(!l.circle)l.h=round(clamp(l.w*im.naturalHeight/im.naturalWidth,.01,5000))});
+    if(l&&!l.locked)change(()=>{l.src=src;delete l.cropX;delete l.cropY;delete l.cropZoom;delete l.framed;if(!l.circle)l.h=round(clamp(l.w*im.naturalHeight/im.naturalWidth,.01,5000))});
     return tip('已替换图片');
    }
    const k=Math.min(doc.width*.45/im.naturalWidth,doc.height*.65/im.naturalHeight);
@@ -443,6 +530,11 @@ function validate(d){
   check(typeof a.text==='string'&&typeof a.name==='string'&&typeof a.src==='string');
   check(!a.src||safeLink(a.src)||/^data:image\/(png|jpeg|webp|gif|avif);base64,[a-zA-Z0-9+/]+=*$/.test(a.src));
   l.text=a.text.slice(0,60);l.name=a.name.slice(0,35);l.src=a.src;l.effect=a.effect;l.color=a.color;
+  if(a.framed){
+   check(Number.isFinite(a.cropZoom)&&a.cropZoom>=1&&a.cropZoom<=6);
+   for(const k of ['cropX','cropY'])check(Number.isFinite(a[k])&&a[k]>=0&&a[k]<=100);
+   Object.assign(l,{framed:true,cropZoom:a.cropZoom,cropX:a.cropX,cropY:a.cropY});
+  }
   result.layers.push(l);
  }
  return result;
@@ -461,7 +553,7 @@ $('json').onchange=async e=>{
   loadDoc(d);tip('已导入，可以撤销');
  }catch{tip('无法导入，请选择芝士拼贴工坊的 JSON 文件')}
 };
-$('help').onclick=()=>popup('拼贴小指南','<p>① 点「模板」选起点，也可以点尺寸调整画布。选中头像或按钮，在「调整」里换图。</p><p>② 从相册、芝士图床或直链添加素材。单指移动，双指缩放和旋转。点「＋」放大画布，拖空白处平移。</p><p>③ 点「图层」调整遮挡关系，锁住摆好的装饰。「预览」能看到完整动效。</p><p>④ 导出完整工程自己保存。只分享位置时选「纯布局」，要让对方使用图片直链时选「直链布局」。</p><small>这是通用顶栏设计稿，导出的 JSON 需要另行适配为美化代码。相册素材只在本机处理，图床是公开的。</small>');
+$('help').onclick=()=>popup('拼贴小指南','<p>① 点「模板」选起点，也可以点尺寸调整画布。选中头像或按钮，在「调整」里换图。点「调整取景」只移动或放大框内照片，不改变图层大小。</p><p>② 从相册、芝士图床或直链添加素材。单指移动，双指缩放和旋转。点「＋」放大画布，拖空白处平移。</p><p>③ 点「图层」调整遮挡关系，锁住摆好的装饰。「预览」能看到完整动效。</p><p>④ 导出完整工程自己保存。只分享位置时选「纯布局」，要让对方使用图片直链时选「直链布局」。</p><small>这是通用顶栏设计稿，导出的 JSON 需要另行适配为美化代码。相册素材只在本机处理，图床是公开的。</small>');
 async function init(){
  try{const saved=await localStore();if(saved){doc=saved.doc;presets=saved.presets}}catch{failed()}
  render();panel();
