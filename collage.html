@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>芝士拼贴工坊 · 顶栏设计</title>
+<link rel="stylesheet" href="collage.css">
+<script defer src="collage.js"></script>
+</head>
+<body>
+<header><div class="row wrap">
+<div class="brand"><svg viewBox="0 0 44 40" width="42" height="40" aria-hidden="true"><g stroke="#775433" stroke-width="1.9" stroke-linejoin="round"><path d="M3 17Q7 6 21 5L40 18V33H3V27C9 26 9 20 3 20Z" fill="#ffd16d"/><path d="M3 17Q7 6 21 5L40 18Z" fill="#ffeab0"/><g fill="#ec9f52" stroke="none"><circle cx="13" cy="12" r="2.5"/><circle cx="23" cy="14" r="1.8"/><circle cx="34" cy="28" r="3"/></g><path d="M14 23v1m12-1v1m-9 2q3 4 6 0" stroke-linecap="round" fill="none"/></g></svg><b>芝士拼贴工坊</b></div>
+<span class="muted" id="status" role="status">本机草稿</span>
+<div class="row end"><button id="files" data-icon="folder">工程</button><button id="export" class="primary" data-icon="out">导出</button></div>
+</div></header>
+<main class="wrap">
+<section id="desk">
+<div class="row bar"><button id="templates" data-icon="grid">模板</button><button id="size"></button><div class="row end"><button id="undo" title="撤销" data-icon="undo"></button><button id="redo" title="重做" data-icon="redo"></button><button id="preview" data-icon="eye">预览</button></div></div>
+<div id="mat">
+<div id="stage"><div id="paper"></div><div id="corners" hidden></div><div id="axisX" hidden></div><div id="axisY" hidden></div></div>
+<div class="zoom row"><button id="minus" title="缩小" data-icon="minus"></button><button id="fit">适应</button><button id="plus" title="放大" data-icon="plus"></button></div>
+<span id="hint">拖动摆放 · 双指缩放旋转</span>
+</div>
+<div id="add" class="row">
+<button id="album" data-icon="photo">相册</button><button id="host" data-icon="cloud">芝士图床</button><button id="url" data-icon="link">直链</button><button id="caption" data-icon="text">文字</button><button id="parts" data-icon="plus">组件</button>
+</div>
+</section>
+<aside>
+<nav class="row"><button data-tab="layers" data-icon="layers">图层</button><button data-tab="edit" data-icon="adjust">调整</button><button data-tab="canvas" data-icon="canvas">画布</button></nav>
+<div id="panel"></div>
+</aside>
+<footer><a href="./">← 九宫格气泡工坊</a><span>by 芝士焗饭</span><button id="help" data-icon="help">怎么用</button></footer>
+</main>
+<dialog id="modal"><div class="row"><strong id="title"></strong><button class="end" id="close" title="关闭" data-icon="close"></button></div><div id="body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<input id="pictures" hidden multiple type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif">
+<input id="json" type="file" hidden accept=".json,application/json">
+</body></html>
